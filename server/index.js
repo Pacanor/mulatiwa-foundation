@@ -20,7 +20,7 @@ const {
   donorFailedHtml,
   staffNotifyHtml,
 } = require("./mail");
-const { verifyReportToken } = require("./report-token");
+const { verifyReportToken, createReportToken } = require("./report-token");
 const {
   renderReportPage,
   resolveRange,
@@ -29,6 +29,16 @@ const {
   buildExportCsv,
   exportFilename,
 } = require("./report-page");
+const { renderInvitePage } = require("./invite-page");
+const {
+  DEFAULT_SUBJECT,
+  MAX_CONTACTS,
+  inviteEmailHtml,
+  normalizeContacts,
+  isValidEmail,
+  sendInviteEmail,
+  sendInviteBatch,
+} = require("./invite-mail");
 const { runWeeklyReport, buildPeriodSummary, sendPeriodReportEmail, periodTitle } = require("./weekly-report");
 
 dotenv.config({ path: path.join(__dirname, "..", ".env") });
@@ -147,7 +157,7 @@ function loadDevHttpsOptions() {
 
 const app = express();
 app.disable("x-powered-by");
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({ limit: "256kb" }));
 
 app.get("/api/health", async (_req, res) => {
   // Keep this fast: landing used to hide Donate until /api/health returned, and
@@ -388,6 +398,93 @@ app.get("/internal/giving/transaction/:id", async (req, res) => {
   }
 });
 
+app.get("/internal/giving/invite", (req, res) => {
+  const token = String(req.query.t || "");
+  if (!verifyReportToken(token)) {
+    return res.redirect(302, "/");
+  }
+  res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  res.set("Cache-Control", "no-store");
+  res.type("html").send(renderInvitePage({ token }));
+});
+
+app.get("/internal/giving/invite/preview", (req, res) => {
+  const token = String(req.query.t || "");
+  if (!verifyReportToken(token)) {
+    return res.status(403).type("text").send("Invalid or expired report link.");
+  }
+  res.set("Cache-Control", "no-store");
+  res.type("html").send(inviteEmailHtml({ name: req.query.name || "" }));
+});
+
+app.post("/internal/giving/invite/send", async (req, res) => {
+  const token = String(req.body?.t || req.query.t || "");
+  if (!verifyReportToken(token)) {
+    return res.status(403).json({ error: "Invalid or expired report link." });
+  }
+  if (!process.env.RESEND_API_KEY) {
+    return res.status(503).json({ error: "Email is not configured (RESEND_API_KEY)." });
+  }
+
+  const mode = String(req.body?.mode || "").toLowerCase();
+  const subject = String(req.body?.subject || DEFAULT_SUBJECT).trim() || DEFAULT_SUBJECT;
+
+  try {
+    if (mode === "test") {
+      const testEmail = String(req.body?.test_email || "").trim().toLowerCase();
+      if (!isValidEmail(testEmail)) {
+        return res.status(400).json({ error: "Enter a valid test email address." });
+      }
+      await sendInviteEmail({
+        to: testEmail,
+        name: req.body?.name || "",
+        subject,
+      });
+      return res.json({ ok: true, mode: "test", sent: 1, to: testEmail });
+    }
+
+    if (mode !== "send") {
+      return res.status(400).json({ error: "Unknown send mode." });
+    }
+
+    if (String(req.body?.confirm || "").trim().toUpperCase() !== "SEND") {
+      return res.status(400).json({ error: "Type SEND to confirm the bulk send." });
+    }
+
+    const { contacts, rejected } = normalizeContacts(req.body?.contacts || []);
+    if (!contacts.length) {
+      return res.status(400).json({ error: "No valid contacts to email." });
+    }
+    if (contacts.length > MAX_CONTACTS) {
+      return res.status(400).json({
+        error: `Too many contacts. Maximum is ${MAX_CONTACTS} per send.`,
+      });
+    }
+
+    console.log(
+      "[invite/send] starting batch",
+      contacts.length,
+      "skipped",
+      rejected.length,
+    );
+    const results = await sendInviteBatch({ contacts, subject });
+    const sent = results.filter((row) => row.status === "sent").length;
+    const failed = results.filter((row) => row.status === "failed").length;
+    console.log("[invite/send] finished", { sent, failed });
+    return res.json({
+      ok: true,
+      mode: "send",
+      sent,
+      failed,
+      skipped: rejected.length,
+      failures: results.filter((row) => row.status === "failed").slice(0, 25),
+    });
+  } catch (error) {
+    console.error("[invite/send]", error.message);
+    return res.status(500).json({ error: error.message || "Could not send invites." });
+  }
+});
+
 app.post("/internal/giving/weekly-preview", async (req, res) => {
   const token = String(req.body?.t || req.query.t || "");
   if (!verifyReportToken(token)) {
@@ -535,6 +632,15 @@ function logLedgerStartup() {
   console.log(
     `[ledger] source=cybersource ready=${ledgerReady()} env=${resolveCybsEnv()}`,
   );
+  if (process.env.NODE_ENV !== "production") {
+    const token = createReportToken({ ttlSeconds: 60 * 60 * 24 * 7 });
+    if (token) {
+      const scheme = httpsOptions ? "https" : "http";
+      console.log(
+        `[invite] staff invite UI: ${scheme}://localhost:${PORT}/internal/giving/invite?t=${token}`,
+      );
+    }
+  }
 }
 
 if (httpsOptions) {

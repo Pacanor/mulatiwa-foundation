@@ -1,5 +1,6 @@
 const { formatMoney } = require("./mail");
 const { createReportToken } = require("./report-token");
+const { renderStaffTabs, staffTabsCss } = require("./staff-chrome");
 
 const TIME_ZONE = "Africa/Lusaka";
 const PRESETS = ["today", "week", "month", "quarter", "year", "custom"];
@@ -491,8 +492,9 @@ function renderReportPage({ periodInput, fromInput, toInput, token, donations, c
       background: linear-gradient(90deg, var(--navy), var(--blue) 55%, var(--gold));
     }
     .eyebrow { margin: 0 0 10px; color: var(--blue); font-size: 12px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
+    ${staffTabsCss}
     h1 {
-      margin: 0 0 28px; font-family: Georgia, "Times New Roman", serif; color: var(--navy);
+      margin: 0; font-family: Georgia, "Times New Roman", serif; color: var(--navy);
       font-size: clamp(2rem, 3.4vw, 2.7rem); line-height: 1.1; letter-spacing: -0.03em;
     }
     .stats { display: grid; grid-template-columns: 3fr 3fr 6fr; gap: 14px; margin: 0 0 28px; }
@@ -701,7 +703,10 @@ function renderReportPage({ periodInput, fromInput, toInput, token, donations, c
 
     <section class="panel">
       <p class="eyebrow">Staff only</p>
-      <h1>Donations log</h1>
+      <div class="panel-heading">
+        <h1>Donations log</h1>
+        ${renderStaffTabs({ token: nextToken, active: "log" })}
+      </div>
 
       <div class="stats">
         <div class="stat stat-ok">

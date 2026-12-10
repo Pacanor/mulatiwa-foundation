@@ -82,12 +82,20 @@ function friendlyFailureReason(raw) {
   return "We couldn't complete this gift. Try another card, or write to us if you need help.";
 }
 
-async function sendWithResend({ to, subject, html }) {
+async function sendWithResend({ to, subject, html, replyTo }) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     console.warn("[mail] RESEND_API_KEY missing; skipped:", subject, "→", to);
     return { skipped: true };
   }
+
+  const payload = {
+    from: FROM,
+    to: [to],
+    subject,
+    html,
+  };
+  if (replyTo) payload.reply_to = replyTo;
 
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -95,12 +103,7 @@ async function sendWithResend({ to, subject, html }) {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      from: FROM,
-      to: [to],
-      subject,
-      html,
-    }),
+    body: JSON.stringify(payload),
   });
 
   const body = await response.text();
