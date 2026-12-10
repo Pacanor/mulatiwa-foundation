@@ -5,9 +5,10 @@ This captures work that existed **only on the old machine** (uncommitted on `mai
 
 ## Carried over
 **Modified**
-- `server/index.js` (+~110 lines): wiring for the new staff invite flow (routes/handlers)
-- `server/mail.js`: small refactor so the Resend sender can be reused by invite mail
-- `server/report-page.js`: minor updates, shares the new staff page chrome
+- `server/index.js` (+~110 lines): new staff invite routes `GET /internal/giving/invite`,
+  `GET /internal/giving/invite/preview`, `POST /internal/giving/invite/send` (token-protected)
+- `server/mail.js`: `sendWithResend` accepts an optional `replyTo`
+- `server/report-page.js`: donations log page now shows staff tabs (Log / Invite)
 
 **New**
 - `server/invite-mail.js`: builds and sends invite emails via Resend (uses `PUBLIC_SITE_URL`)
