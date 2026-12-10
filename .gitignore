@@ -8,3 +8,17 @@ CyberSourceKey_*.pem
 server/certs/
 data/
 
+
+# Environment files and secrets: never commit
+.env.*
+!.env.example
+.secrets/
+*.key
+*.p12
+*.pfx
+*.jks
+service-account*.json
+*-adminsdk-*.json
+credentials.json
+# Real contact details: never commit (repo is public)
+scripts/sample-invite-contacts.csv
